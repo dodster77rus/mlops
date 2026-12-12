@@ -1,6 +1,7 @@
 import argparse
 from flask import Flask, render_template, request
 from logging.config import dictConfig
+from time import perf_counter
 
 dictConfig(
     {
@@ -50,8 +51,10 @@ import joblib
 
 try:
     from . import predict as prediction_models
+    from . import monitoring
 except ImportError:
     import predict as prediction_models
+    import monitoring
 
 # Модель по умолчанию задаётся в .env
 MODEL_NAME = config.get("MODEL_NAME", "baseline_const")
@@ -65,6 +68,9 @@ def load_predictor(name):
 
 
 app.config["predict"] = load_predictor(MODEL_NAME)
+app.config["model_name"] = MODEL_NAME
+
+monitoring.init_db()
 
 
 # Маршрут для отображения формы
@@ -74,18 +80,30 @@ def index():
 
 
 # Маршрут для обработки данных формы
-
 @app.route("/api/numbers", methods=["POST"])
 @auth.login_required
 def process_numbers():
-    data = request.get_json(silent=True) or {}
+    started = perf_counter()
+
+    data = request.get_json(silent=True)
+
+    raw_input = {
+        name: data.get(name)
+        for name in prediction_models.FEATURES
+    } if isinstance(data, dict) else {}
+
+    features = None
+    price = None
+    error = None
+    status = "success"
+    http_status = 200
 
     try:
         features = {
-            "rooms": int(data["rooms"]),
-            "area": float(data["area"]),
-            "floor": int(data["floor"]),
-            "total_floors": int(data["total_floors"]),
+            "rooms": int(raw_input["rooms"]),
+            "area": float(raw_input["area"]),
+            "floor": int(raw_input["floor"]),
+            "total_floors": int(raw_input["total_floors"]),
         }
 
         if (
@@ -98,26 +116,49 @@ def process_numbers():
             raise ValueError("Некорректные параметры квартиры")
 
     except (ValueError, KeyError, TypeError, OverflowError):
+        status = "error"
+        error = "Некорректные параметры квартиры"
+        http_status = 400
+
+    if status == "success":
+        row = [
+            features[name]
+            for name in prediction_models.FEATURES
+        ]
+
+        try:
+            price = int(app.config["predict"]([row])[0])
+
+            if price <= 0:
+                raise ValueError("Некорректный прогноз")
+
+        except Exception as exc:
+            app.logger.exception("Prediction error")
+            status = "error"
+            error = str(exc)
+            price = None
+            http_status = 500
+
+    latency_ms = (perf_counter() - started) * 1000
+
+    monitoring.log_prediction(
+        model=app.config["model_name"],
+        raw_input=raw_input,
+        features=features,
+        prediction=price,
+        status=status,
+        latency_ms=latency_ms,
+        error=error,
+    )
+
+    if status == "error":
         return {
             "status": "error",
-            "data": "Некорректные параметры квартиры",
-        }, 400
-
-    row = [
-        features[name]
-        for name in prediction_models.FEATURES
-    ]
-
-    try:
-        price = int(app.config["predict"]([row])[0])
-
-    except Exception as exc:
-        app.logger.error(f"Model error: {exc}")
-
-        return {
-            "status": "error",
-            "data": "Ошибка выполнения прогноза",
-        }, 500
+            "data": (
+                error if http_status == 400
+                else "Ошибка выполнения прогноза"
+            ),
+        }, http_status
 
     return {
         "status": "success",
@@ -137,5 +178,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     app.config["predict"] = load_predictor(args.model)
+    app.config["model_name"] = args.model
     app.logger.info(f"Use model: {args.model}")
     app.run(debug=True, port=5500)
