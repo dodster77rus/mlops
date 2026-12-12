@@ -38,6 +38,86 @@
         button:hover {
             background-color: #0056b3;
         }
+
+
+.chat-container {
+    max-width: 760px;
+    margin: 40px auto;
+    padding: 24px;
+    border: 1px solid #ddd;
+    border-radius: 12px;
+}
+
+.chat-hint {
+    color: #666;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+#chat-history {
+    min-height: 120px;
+    max-height: 550px;
+    overflow-y: auto;
+    padding: 15px;
+    background: #f5f7fa;
+    border-radius: 8px;
+    margin: 20px 0;
+}
+
+.chat-message {
+    padding: 12px 16px;
+    margin-bottom: 12px;
+    border-radius: 8px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.chat-message.user {
+    background: #dceaff;
+    margin-left: 15%;
+}
+
+.chat-message.assistant {
+    background: white;
+    border: 1px solid #e0e0e0;
+    margin-right: 10%;
+}
+
+#chat-question {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 12px;
+    font: inherit;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    resize: vertical;
+}
+
+#chat-send:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.chat-sources {
+    padding: 12px;
+    margin: 0 0 16px;
+    background: white;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    font-size: 14px;
+}
+
+.chat-source {
+    padding: 12px 0;
+    border-top: 1px solid #eee;
+    line-height: 1.6;
+}
+
+.chat-source a {
+    color: #007bff;
+}
+
     </style>
 </head>
 <body>
@@ -58,6 +138,43 @@
     </a>
 </div>
     </div>
+
+
+<section class="chat-container">
+    <h2>AI-ассистент по подбору квартир</h2>
+
+    <p class="chat-hint">
+        Подбор недвижимости на основе базы объявлений
+        Домклик с использованием локальной языковой модели.
+    </p>
+
+    <div id="chat-history" aria-live="polite">
+        <div class="chat-message assistant">
+            Здравствуйте! Расскажите, какую квартиру
+            вы ищете.
+        </div>
+    </div>
+
+    <form id="chat-form" onsubmit="submitChat(event)">
+        <textarea
+            id="chat-question"
+            placeholder="Например: подбери двухкомнатную квартиру рядом с метро"
+            maxlength="2000"
+            rows="3"
+            required
+        ></textarea>
+
+        <button id="chat-send" type="submit">
+            Отправить вопрос
+        </button>
+    </form>
+
+    <small class="chat-hint">
+        Ответы формируются локальной моделью Qwen 2.5.
+        Проверяйте информацию по исходным объявлениям.
+    </small>
+</section>
+
 
     <script>
         function submitForm() {
@@ -103,6 +220,138 @@
                 document.getElementById('response').innerText = 'Произошла ошибка при отправке данных';
             });
         }
+
+
+function appendChatMessage(role, text) {
+    const history = document.getElementById('chat-history');
+    const message = document.createElement('div');
+
+    message.className = 'chat-message ' + role;
+    message.textContent = text;
+
+    history.appendChild(message);
+    history.scrollTop = history.scrollHeight;
+
+    return message;
+}
+
+function appendSources(documents) {
+    if (!documents.length) return;
+
+    const history = document.getElementById('chat-history');
+    const container = document.createElement('div');
+
+    container.className = 'chat-sources';
+
+    const heading = document.createElement('strong');
+    heading.textContent = 'Найденные объявления';
+    container.appendChild(heading);
+
+    documents.forEach((doc) => {
+        const item = document.createElement('div');
+        item.className = 'chat-source';
+
+        const address = document.createElement('strong');
+        address.textContent = doc.address;
+        item.appendChild(address);
+
+        const details = document.createElement('div');
+
+        const rooms = doc.rooms === 0
+            ? 'Студия'
+            : doc.rooms + ' комн.';
+
+        const price = Number(doc.price).toLocaleString('ru-RU');
+
+        details.textContent =
+            rooms + ' · ' +
+            doc.area + ' м² · ' +
+            doc.floor + '/' + doc.total_floors + ' этаж · ' +
+            price + ' ₽';
+
+        item.appendChild(details);
+
+        const metro = document.createElement('div');
+        metro.textContent = 'Метро: ' + (doc.metro || 'не указано');
+        item.appendChild(metro);
+
+        if (typeof doc.url === 'string' &&
+            doc.url.startsWith('https://domclick.ru/')) {
+
+            const link = document.createElement('a');
+            link.href = doc.url;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = 'Открыть объявление';
+
+            item.appendChild(link);
+        }
+
+        container.appendChild(item);
+    });
+
+    history.appendChild(container);
+    history.scrollTop = history.scrollHeight;
+}
+
+async function submitChat(event) {
+    event.preventDefault();
+
+    const input = document.getElementById('chat-question');
+    const button = document.getElementById('chat-send');
+    const token = document.getElementById('token').value.trim();
+    const question = input.value.trim();
+
+    if (!question) return;
+
+    if (!token) {
+        alert('Введите токен в форме прогнозирования');
+        return;
+    }
+
+    appendChatMessage('user', question);
+
+    input.value = '';
+    button.disabled = true;
+
+    const pending = appendChatMessage(
+        'assistant',
+        'Ищу подходящие объявления...'
+    );
+
+    try {
+        const response = await fetch('/api/chat', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({ question })
+        });
+
+        if (response.status === 401) {
+            throw new Error('Неверный токен авторизации');
+        }
+
+        const result = await response.json();
+
+        if (!response.ok || result.status !== 'success') {
+            throw new Error(result.data || 'Ошибка чата');
+        }
+
+        pending.textContent = result.data.answer;
+
+        appendSources(result.data.documents || []);
+
+    } catch (error) {
+        pending.textContent = 'Ошибка: ' + error.message;
+
+    } finally {
+        button.disabled = false;
+        input.focus();
+    }
+}
+
     </script>
 </body>
 </head>

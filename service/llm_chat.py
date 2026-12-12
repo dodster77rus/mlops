@@ -11,7 +11,10 @@ from haystack_integrations.components.generators.ollama import (
     OllamaChatGenerator,
 )
 
-from service import vector_store
+try:
+    from . import vector_store
+except ImportError:
+    import vector_store
 
 
 DEFAULT_LLM_MODEL = "qwen2.5:3b"

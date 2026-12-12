@@ -1,7 +1,17 @@
 import argparse
-from flask import Flask, render_template, request
 from logging.config import dictConfig
 from time import perf_counter
+
+from flask import Flask, render_template, request
+
+try:
+    from . import predict as prediction_models
+    from . import monitoring
+    from . import llm_chat
+except ImportError:
+    import predict as prediction_models
+    import monitoring
+    import llm_chat
 
 dictConfig(
     {
@@ -163,6 +173,64 @@ def process_numbers():
     return {
         "status": "success",
         "data": price,
+    }
+
+
+@app.route("/api/chat", methods=["POST"])
+@auth.login_required
+def chat():
+    """Подбор квартир с помощью RAG-ассистента."""
+
+    data = request.get_json(silent=True)
+
+    question = (
+        data.get("question")
+        if isinstance(data, dict)
+        else None
+    )
+
+    if not isinstance(question, str) or not question.strip():
+        return {
+            "status": "error",
+            "data": "Введите вопрос",
+        }, 400
+
+    question = question.strip()
+
+    if len(question) > 2000:
+        return {
+            "status": "error",
+            "data": "Слишком длинный запрос",
+        }, 400
+
+    try:
+        result = llm_chat.ask(question)
+
+    except FileNotFoundError:
+        return {
+            "status": "error",
+            "data": "Векторная база объявлений не подготовлена",
+        }, 503
+
+    except Exception:
+        app.logger.exception("RAG chat error")
+
+        return {
+            "status": "error",
+            "data": (
+                "Не удалось получить ответ. "
+                "Проверьте доступность Ollama и моделей."
+            ),
+        }, 503
+
+    app.logger.info(
+        "RAG request completed, documents: %d",
+        len(result["documents"]),
+    )
+
+    return {
+        "status": "success",
+        "data": result,
     }
 
 @app.route("/dashboard")
