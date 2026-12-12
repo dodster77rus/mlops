@@ -221,6 +221,7 @@ def main():
                 coefficients = dict(zip(
                     FEATURES,
                     map(float, regressor.coef_),
+                    strict=True,
                 ))
 
                 mlflow.log_dict(
