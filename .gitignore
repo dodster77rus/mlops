@@ -10,3 +10,5 @@
 mlruns/
 mlartifacts/
 mlflow.db*
+# Prediction monitoring
+service/predictions.db*
