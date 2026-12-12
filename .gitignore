@@ -5,3 +5,8 @@
 .env
 .DS_Store
 /data
+
+# MLflow
+mlruns/
+mlartifacts/
+mlflow.db*
