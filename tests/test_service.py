@@ -248,3 +248,79 @@ def test_empty_dashboard(client):
         "История запросов пока отсутствует"
         in response.get_data(as_text=True)
     )
+
+def test_chat_api(client, monkeypatch):
+    from service import llm_chat
+
+    monkeypatch.setattr(
+        llm_chat,
+        "ask",
+        lambda question: {
+            "answer": "Найдена квартира.",
+            "documents": [],
+        },
+    )
+
+    response = client.post(
+        "/api/chat",
+        json={"question": "Квартира рядом с метро"},
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 200
+
+    body = response.get_json()
+
+    assert body["status"] == "success"
+    assert body["data"]["answer"] == "Найдена квартира."
+
+
+def test_chat_unauthorized(client):
+    response = client.post(
+        "/api/chat",
+        json={"question": "Подбери квартиру"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_chat_invalid_input(client):
+    payloads = [
+        {},
+        {"question": ""},
+        {"question": "   "},
+        {"question": 123},
+        {"question": "a" * 2001},
+        [],
+    ]
+
+    for payload in payloads:
+        response = client.post(
+            "/api/chat",
+            json=payload,
+            headers=HEADERS,
+        )
+
+        assert response.status_code == 400
+
+
+def test_chat_unavailable(client, monkeypatch):
+    from service import llm_chat
+
+    def broken_chat(question):
+        raise ConnectionError("Ollama unavailable")
+
+    monkeypatch.setattr(
+        llm_chat,
+        "ask",
+        broken_chat,
+    )
+
+    response = client.post(
+        "/api/chat",
+        json={"question": "Подбери квартиру"},
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 503
+    assert response.get_json()["status"] == "error"

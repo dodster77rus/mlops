@@ -14,3 +14,7 @@ locust
 openpyxl
 
 mlflow
+haystack-ai
+ollama-haystack
+sqlite-vec
+ollama

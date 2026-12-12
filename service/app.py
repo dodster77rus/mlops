@@ -1,7 +1,19 @@
 import argparse
-from flask import Flask, render_template, request
 from logging.config import dictConfig
 from time import perf_counter
+
+from flask import Flask, render_template, request
+
+try:
+    from . import predict as prediction_models
+    from . import monitoring
+    from . import llm_chat
+except ImportError:
+    import predict as prediction_models
+    import monitoring
+    import llm_chat
+
+import os
 
 dictConfig(
     {
@@ -35,6 +47,16 @@ config = {
     **{k: v for k, v in dotenv.dotenv_values('.env').items() if v is not None},
 }
 
+for key in (
+    "OLLAMA_URL",
+    "OLLAMA_EMBED_MODEL",
+    "OLLAMA_LLM_MODEL",
+    "LISTINGS_DB_PATH",
+    "RAG_TOP_K",
+):
+    if config.get(key):
+        os.environ.setdefault(key, config[key])
+
 from flask_cors import CORS
 cors = CORS(app, resources={r"/api/*": {"origins": config.get("ORIGIN", "http://localhost:5000")}})
 
@@ -48,13 +70,6 @@ def verify_token(token):
         return tokens[token]
 
 import joblib
-
-try:
-    from . import predict as prediction_models
-    from . import monitoring
-except ImportError:
-    import predict as prediction_models
-    import monitoring
 
 # Модель по умолчанию задаётся в .env
 MODEL_NAME = config.get("MODEL_NAME", "baseline_const")
@@ -163,6 +178,64 @@ def process_numbers():
     return {
         "status": "success",
         "data": price,
+    }
+
+
+@app.route("/api/chat", methods=["POST"])
+@auth.login_required
+def chat():
+    """Подбор квартир с помощью RAG-ассистента."""
+
+    data = request.get_json(silent=True)
+
+    question = (
+        data.get("question")
+        if isinstance(data, dict)
+        else None
+    )
+
+    if not isinstance(question, str) or not question.strip():
+        return {
+            "status": "error",
+            "data": "Введите вопрос",
+        }, 400
+
+    question = question.strip()
+
+    if len(question) > 2000:
+        return {
+            "status": "error",
+            "data": "Слишком длинный запрос",
+        }, 400
+
+    try:
+        result = llm_chat.ask(question)
+
+    except FileNotFoundError:
+        return {
+            "status": "error",
+            "data": "Векторная база объявлений не подготовлена",
+        }, 503
+
+    except Exception:
+        app.logger.exception("RAG chat error")
+
+        return {
+            "status": "error",
+            "data": (
+                "Не удалось получить ответ. "
+                "Проверьте доступность Ollama и моделей."
+            ),
+        }, 503
+
+    app.logger.info(
+        "RAG request completed, documents: %d",
+        len(result["documents"]),
+    )
+
+    return {
+        "status": "success",
+        "data": result,
     }
 
 @app.route("/dashboard")

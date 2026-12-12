@@ -12,3 +12,5 @@ mlartifacts/
 mlflow.db*
 # Prediction monitoring
 service/predictions.db*
+# RAG vector database
+features/listings.db*
