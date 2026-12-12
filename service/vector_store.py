@@ -5,6 +5,9 @@ import sqlite3
 
 import sqlite_vec
 from ollama import Client
+from contextlib import closing
+from pathlib import Path
+import re
 
 
 DEFAULT_DB_PATH = "features/listings.db"
@@ -76,3 +79,123 @@ def embed_texts(
         )
 
     return vectors
+
+def search(conn, query_vector, top_k=DEFAULT_TOP_K):
+    """Поиск ближайших объявлений по вектору запроса."""
+
+    rows = conn.execute(
+        """
+        SELECT d.*, hits.distance
+        FROM (
+            SELECT listing_id, distance
+            FROM listing_embeddings
+            WHERE embedding MATCH ? AND k = ?
+        ) AS hits
+        JOIN listing_descriptions AS d
+            ON d.id = hits.listing_id
+        ORDER BY hits.distance
+        """,
+        (
+            sqlite_vec.serialize_float32(query_vector),
+            top_k,
+        ),
+    ).fetchall()
+
+    return [dict(row) for row in rows]
+
+def extract_rooms(question):
+    """Извлекает явно указанное количество комнат."""
+
+    text = question.lower().replace("ё", "е")
+
+    matches = set()
+
+    patterns = {
+        0: r"\bстуди(?:я|ю|и|ей|й)\b",
+        1: r"\bоднокомнат",
+        2: r"\bдвухкомнат",
+        3: r"\bтрехкомнат",
+        4: r"\bчетырехкомнат",
+        5: r"\bпятикомнат",
+    }
+
+    for rooms, pattern in patterns.items():
+        if re.search(pattern, text):
+            matches.add(rooms)
+
+    for value in re.findall(
+        r"\b(\d+)\s*[хx]?\s*[-–]?\s*комнат",
+        text,
+    ):
+        matches.add(int(value))
+
+    if len(matches) == 1:
+        return matches.pop()
+
+    return None
+
+def find_listings(
+    question,
+    top_k=DEFAULT_TOP_K,
+    db_path=DEFAULT_DB_PATH,
+    model=DEFAULT_EMBED_MODEL,
+    url=DEFAULT_OLLAMA_URL,
+):
+    """Семантический поиск объявлений по текстовому запросу."""
+
+    question = question.strip()
+
+    if not question:
+        raise ValueError("Поисковый запрос не может быть пустым")
+
+    if not 1 <= top_k <= 20:
+        raise ValueError("top_k должен быть от 1 до 20")
+
+    if not Path(db_path).is_file():
+        raise FileNotFoundError(
+            "Векторная база не найдена. "
+            "Запустите python extract_descriptions.py"
+        )
+
+    with closing(connect(db_path)) as conn:
+        meta = dict(conn.execute(
+            "SELECT key, value FROM listing_index_meta"
+        ).fetchall())
+
+        if meta["embed_model"] != model:
+            raise ValueError(
+                "Модель эмбеддингов не соответствует индексу"
+            )
+
+        query_vector = embed_texts(
+            [question],
+            model=model,
+            url=url,
+            query=True,
+        )[0]
+
+        if len(query_vector) != int(meta["embed_dim"]):
+            raise ValueError(
+                "Размерность вектора не соответствует индексу"
+            )
+
+        rooms = extract_rooms(question)
+
+        if rooms is None:
+            return search(conn, query_vector, top_k)
+
+        count = conn.execute(
+            "SELECT COUNT(*) FROM listing_embeddings"
+        ).fetchone()[0]
+
+        if count == 0:
+            return []
+
+        candidates = search(conn, query_vector, count)
+
+        filtered = [
+            row for row in candidates
+            if row["rooms"] == rooms
+        ]
+
+        return filtered[:top_k]
