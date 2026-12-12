@@ -21,3 +21,27 @@ stages:
       hash: md5
       md5: 243c63d6c37c901c8fbc559dfecf9edb
       size: 185418
+  prepare_data:
+    cmd: python prepare_data.py
+    deps:
+    - path: features/all_features.csv
+      hash: md5
+      md5: 243c63d6c37c901c8fbc559dfecf9edb
+      size: 185418
+    - path: prepare_data.py
+      hash: md5
+      md5: f555c8b850bb23210184cc5ecab410b5
+      size: 3007
+    - path: requirements.txt
+      hash: md5
+      md5: db43cd262e99b7c8a49123fdd01359cb
+      size: 137
+    outs:
+    - path: features/test.csv
+      hash: md5
+      md5: aae2f86a990bbfc4aa680af53f2d046a
+      size: 1032
+    - path: features/train.csv
+      hash: md5
+      md5: f7140b2f27337015b8ec7280e73a1c4b
+      size: 6140

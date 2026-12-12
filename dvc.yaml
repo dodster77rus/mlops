@@ -7,3 +7,12 @@ stages:
     - requirements.txt
     outs:
     - features/all_features.csv
+  prepare_data:
+    cmd: python prepare_data.py
+    deps:
+    - features/all_features.csv
+    - prepare_data.py
+    - requirements.txt
+    outs:
+    - features/test.csv
+    - features/train.csv
