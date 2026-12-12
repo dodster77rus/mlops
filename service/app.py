@@ -165,6 +165,16 @@ def process_numbers():
         "data": price,
     }
 
+@app.route("/dashboard")
+def dashboard():
+    records, stats = monitoring.get_dashboard_data()
+
+    return render_template(
+        "dash.html",
+        records=records,
+        stats=stats,
+        active_model=app.config["model_name"],
+    )
 
 if __name__ == "__main__":
     """Parse arguments and run lifecycle steps"""

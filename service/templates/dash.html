@@ -1,0 +1,322 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Мониторинг модели</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont,
+                         "Segoe UI", sans-serif;
+            background: #f6f8fa;
+            color: #24292f;
+            margin: 0;
+            padding: 32px;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        h1 {
+            margin: 0 0 8px;
+            font-size: 26px;
+        }
+
+        .subtitle {
+            color: #656d76;
+            font-size: 14px;
+        }
+
+        .actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        .btn {
+            display: inline-block;
+            padding: 10px 16px;
+            border-radius: 6px;
+            background: #0969da;
+            color: white;
+            text-decoration: none;
+            font-size: 14px;
+        }
+
+        .btn-secondary {
+            background: #57606a;
+        }
+
+        .cards {
+            display: grid;
+            grid-template-columns:
+                repeat(auto-fit, minmax(180px, 1fr));
+            gap: 16px;
+            margin-bottom: 28px;
+        }
+
+        .card {
+            background: white;
+            border: 1px solid #d0d7de;
+            border-radius: 10px;
+            padding: 20px;
+        }
+
+        .label {
+            color: #656d76;
+            font-size: 13px;
+            margin-bottom: 12px;
+        }
+
+        .value {
+            font-size: 24px;
+            font-weight: 600;
+        }
+
+        .success {
+            color: #1a7f37;
+        }
+
+        .error {
+            color: #cf222e;
+        }
+
+        .table-container {
+            overflow-x: auto;
+            background: white;
+            border: 1px solid #d0d7de;
+            border-radius: 10px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #eaeef2;
+        }
+
+        th {
+            background: #f0f3f6;
+            white-space: nowrap;
+        }
+
+        tr:hover td {
+            background: #f6f8fa;
+        }
+
+        .price {
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        .badge {
+            padding: 4px 8px;
+            border-radius: 5px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .badge-ok {
+            background: #dafbe1;
+            color: #116329;
+        }
+
+        .badge-error {
+            background: #ffebe9;
+            color: #82071e;
+        }
+
+        .empty {
+            text-align: center;
+            padding: 32px;
+            color: #656d76;
+        }
+
+        footer {
+            margin-top: 20px;
+            font-size: 12px;
+            color: #656d76;
+        }
+
+        @media (max-width: 600px) {
+            body {
+                padding: 16px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div>
+            <h1>Мониторинг модели</h1>
+            <div class="subtitle">
+                Активная модель:
+                <strong>{{ active_model }}</strong>
+            </div>
+        </div>
+
+        <div class="actions">
+            <a href="/dashboard" class="btn">
+                Обновить
+            </a>
+            <a href="/" class="btn btn-secondary">
+                На главную
+            </a>
+        </div>
+    </div>
+
+    <div class="cards">
+        <div class="card">
+            <div class="label">Всего запросов</div>
+            <div class="value">{{ stats.total }}</div>
+        </div>
+
+        <div class="card">
+            <div class="label">Успешных прогнозов</div>
+            <div class="value success">
+                {{ stats.ok_count }}
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="label">Доля ошибок</div>
+            <div class="value error">
+                {{ "%.1f"|format(stats.error_rate) }}%
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="label">Средний прогноз</div>
+            <div class="value">
+                {% if stats.ok_count %}
+                    {{ "%.2f"|format(
+                        stats.avg_price / 1000000
+                    ) }} млн ₽
+                {% else %}
+                    —
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="label">Среднее время обработки</div>
+            <div class="value">
+                {{ "%.2f"|format(stats.avg_latency) }} мс
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="label">P95 задержки</div>
+            <div class="value">
+                {{ "%.2f"|format(stats.p95_latency) }} мс
+            </div>
+        </div>
+    </div>
+
+    <h2>История запросов</h2>
+
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Время (UTC)</th>
+                    <th>Модель</th>
+                    <th>Площадь, м²</th>
+                    <th>Комнат</th>
+                    <th>Этаж</th>
+                    <th>Прогноз, ₽</th>
+                    <th>Время, мс</th>
+                    <th>Статус</th>
+                    <th>Ошибка</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for r in records %}
+                <tr>
+                    <td>{{ r.id }}</td>
+
+                    <td>
+                        {{ r.timestamp[:19].replace("T", " ") }}
+                    </td>
+
+                    <td>{{ r.model }}</td>
+
+                    <td>
+                        {{ r.raw_input.get("area", "—") }}
+                    </td>
+
+                    <td>
+                        {{ r.raw_input.get("rooms", "—") }}
+                    </td>
+
+                    <td>
+                        {{ r.raw_input.get("floor", "—") }}
+                        /
+                        {{ r.raw_input.get("total_floors", "—") }}
+                    </td>
+
+                    <td class="price">
+                        {% if r.prediction is not none %}
+                            {{ "{:,}".format(
+                                r.prediction
+                            ).replace(",", " ") }}
+                        {% else %}
+                            —
+                        {% endif %}
+                    </td>
+
+                    <td>
+                        {{ "%.2f"|format(r.latency_ms) }}
+                    </td>
+
+                    <td>
+                        {% if r.status == "success" %}
+                            <span class="badge badge-ok">
+                                OK
+                            </span>
+                        {% else %}
+                            <span class="badge badge-error">
+                                ERROR
+                            </span>
+                        {% endif %}
+                    </td>
+
+                    <td class="error">
+                        {{ r.error or "—" }}
+                    </td>
+                </tr>
+
+                {% else %}
+                <tr>
+                    <td colspan="10" class="empty">
+                        История запросов пока отсутствует.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+</body>
+</html>
