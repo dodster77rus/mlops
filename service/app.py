@@ -74,41 +74,55 @@ def index():
 
 
 # Маршрут для обработки данных формы
+
 @app.route("/api/numbers", methods=["POST"])
 @auth.login_required
 def process_numbers():
+    data = request.get_json(silent=True) or {}
 
-    data = request.get_json()
-
-    app.logger.info(f"Requst data: {data}")
     try:
-        total_meters = float(data["area"])
-        floors_count = int(data["total_floors"])
-        rooms_1 = int(data["rooms"]) == 1
-        rooms_2 = int(data["rooms"]) == 2
-        rooms_3 = int(data["rooms"]) == 3
-        first_floor = int(data["floor"]) == 1
-        last_floor = int(data["floor"]) == floors_count
-    except ValueError:
-        return {"status": "error", "data": "Ошибка парсинга данных"}
+        features = {
+            "rooms": int(data["rooms"]),
+            "area": float(data["area"]),
+            "floor": int(data["floor"]),
+            "total_floors": int(data["total_floors"]),
+        }
 
-    features = {
-        "total_meters": total_meters,
-        "floors_count": floors_count,
-        "rooms_1": rooms_1,
-        "rooms_2": rooms_2,
-        "rooms_3": rooms_3,
-        "first_floor": first_floor,
-        "last_floor": last_floor,
-    }
-    row = [features[name] for name in prediction_models.FEATURES]
+        if (
+            features["rooms"] < 0
+            or not 0 < features["area"] < float("inf")
+            or features["floor"] <= 0
+            or features["total_floors"] <= 0
+            or features["floor"] > features["total_floors"]
+        ):
+            raise ValueError("Некорректные параметры квартиры")
+
+    except (ValueError, KeyError, TypeError, OverflowError):
+        return {
+            "status": "error",
+            "data": "Некорректные параметры квартиры",
+        }, 400
+
+    row = [
+        features[name]
+        for name in prediction_models.FEATURES
+    ]
+
     try:
         price = int(app.config["predict"]([row])[0])
-    except NotImplementedError as exc:
-        app.logger.error(f"Model error: {exc}")
-        return {"status": "error", "data": str(exc)}, 501
 
-    return {"status": "success", "data": price}
+    except Exception as exc:
+        app.logger.error(f"Model error: {exc}")
+
+        return {
+            "status": "error",
+            "data": "Ошибка выполнения прогноза",
+        }, 500
+
+    return {
+        "status": "success",
+        "data": price,
+    }
 
 
 if __name__ == "__main__":
@@ -124,4 +138,4 @@ if __name__ == "__main__":
 
     app.config["predict"] = load_predictor(args.model)
     app.logger.info(f"Use model: {args.model}")
-    app.run(debug=True)
+    app.run(debug=True, port=5500)
