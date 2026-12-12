@@ -13,6 +13,8 @@ except ImportError:
     import monitoring
     import llm_chat
 
+import os
+
 dictConfig(
     {
         "version": 1,
@@ -45,6 +47,16 @@ config = {
     **{k: v for k, v in dotenv.dotenv_values('.env').items() if v is not None},
 }
 
+for key in (
+    "OLLAMA_URL",
+    "OLLAMA_EMBED_MODEL",
+    "OLLAMA_LLM_MODEL",
+    "LISTINGS_DB_PATH",
+    "RAG_TOP_K",
+):
+    if config.get(key):
+        os.environ.setdefault(key, config[key])
+
 from flask_cors import CORS
 cors = CORS(app, resources={r"/api/*": {"origins": config.get("ORIGIN", "http://localhost:5000")}})
 
@@ -58,13 +70,6 @@ def verify_token(token):
         return tokens[token]
 
 import joblib
-
-try:
-    from . import predict as prediction_models
-    from . import monitoring
-except ImportError:
-    import predict as prediction_models
-    import monitoring
 
 # Модель по умолчанию задаётся в .env
 MODEL_NAME = config.get("MODEL_NAME", "baseline_const")

@@ -1,4 +1,3 @@
-
 name: ML Service CI
 
 on:
@@ -6,6 +5,7 @@ on:
     branches:
       - main
       - sem4-ci-cd
+      - sem5-rag
   pull_request:
     branches:
       - main
